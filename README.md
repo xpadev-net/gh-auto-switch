@@ -1,6 +1,6 @@
 # gh-auto-switch
 
-`gh-auto-switch` switches the active GitHub CLI account for the current Git repository's remote URL.
+`gh-auto-switch` selects the GitHub CLI account for the current Git repository's remote URL. `switch` changes the active account; `exec` passes that account's token to a single command without changing it.
 
 ## Build
 
@@ -73,12 +73,16 @@ gh-auto-switch install --shell fish --print
 
 `install` adds a managed `gh` shell function to bash, zsh, or fish so normal `gh ...` commands run through `gh-auto-switch exec`. It updates `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish` by default; use `--print` to print the hook without writing files.
 
-Outside a Git repository, the installed hook and direct `gh-auto-switch exec -- gh ...` run `gh` through the first unconditional `default: true` rule when one is configured. This fallback is intentionally limited to `exec -- gh ...` and does not apply to other commands such as `exec -- /usr/bin/gh ...`. `--allow-unmatched` only applies after a repository remote has been resolved; outside a Git repository there is no remote host to pass through unswitched.
+Outside a Git repository, the installed hook and direct `gh-auto-switch exec -- gh ...` run `gh` as the account of the first unconditional `default: true` rule when one is configured. This fallback is intentionally limited to `exec -- gh ...` and does not apply to other commands such as `exec -- /usr/bin/gh ...`. `--allow-unmatched` only applies after a repository remote has been resolved; outside a Git repository there is no remote host to pass through unswitched.
 
 ## Authentication Notes
 
-`switch`, `exec`, and `check` fail closed when `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, or `GITHUB_ENTERPRISE_TOKEN` is set. `GH_CONFIG_DIR` is inherited by subprocesses, so it affects which `gh` authentication store is inspected and switched.
+`switch`, `exec`, and `check` fail closed when `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, or `GITHUB_ENTERPRISE_TOKEN` is set, except for a token that `exec` itself injected (see below). `GH_CONFIG_DIR` is inherited by subprocesses, so it affects which `gh` authentication store is inspected and switched.
 
-`gh` stores the active account in a user-level authentication store. `gh-auto-switch switch` and `exec` hold a lock for the current OS user's effective `GH_CONFIG_DIR` store; `exec` keeps that lock while the child process runs. Tools that bypass `gh-auto-switch` can still change `gh` state.
+`exec` reads the matched account's token with `gh auth token --user` and sets it only in the child process: `GH_TOKEN` for `github.com` and `*.ghe.com`, `GH_ENTERPRISE_TOKEN` for other hosts. The active account is not changed, so a plain `git push` afterwards still uses whatever account was already active. Run `gh-auto-switch switch` if you want to change it.
 
-When the installed hook wraps a long-running or interactive `gh` command, other `gh-auto-switch` commands using the same auth store wait for the lock. If the lock is still held after 10 seconds, those commands fail with a lock timeout.
+The token is visible to the child and everything it starts, including `gh` extensions, aliases, editors, and shells, even if they move to another repository. Do not log the environment of such processes. A nested `gh-auto-switch` recognizes the injected token through `GH_AUTO_SWITCH_INJECTED` and resolves the account again. The token is not tied to the host it came from. A child that targets another host (with `--hostname`, `-R`, or a full URL) sends it there: `GH_ENTERPRISE_TOKEN` goes to any host other than `github.com` and `*.ghe.com`, including one you never logged in to, and `GH_TOKEN` goes to any `*.ghe.com` host.
+
+`gh auth login`, `logout`, `refresh`, and `switch` run through `exec` as typed, with no token and no account selection, because they write the authentication store.
+
+`gh` stores the active account in a user-level authentication store. `gh-auto-switch` holds a lock for the current OS user's effective `GH_CONFIG_DIR` store while it switches or reads a token, and while one of the `gh auth` commands above runs. It does not hold the lock while other commands run. Commands allowed through as unmatched use the active account and can be affected by a concurrent switch.
