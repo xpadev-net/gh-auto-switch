@@ -31,8 +31,24 @@ func containsWinDir(value, dir string) bool {
 
 func sameWinDir(a, b string) bool {
 	// filepath.Clean is not used so that this behaves the same on every platform.
-	norm := func(s string) string {
-		return path.Clean(strings.ReplaceAll(strings.Trim(s, `"`), `\`, "/"))
+	return strings.EqualFold(normalizeWinDir(a), normalizeWinDir(b))
+}
+
+// normalizeWinDir cleans a directory without letting ".." climb out of its drive
+// or UNC share, as Windows does.
+func normalizeWinDir(s string) string {
+	s = strings.ReplaceAll(strings.Trim(s, `"`), `\`, "/")
+	volume := ""
+	switch {
+	case len(s) >= 2 && s[1] == ':':
+		volume = s[:2]
+	case strings.HasPrefix(s, "//"):
+		parts := strings.SplitN(s[2:], "/", 3)
+		volume = "//" + strings.Join(parts[:min(2, len(parts))], "/")
 	}
-	return strings.EqualFold(norm(a), norm(b))
+	rest := s[len(volume):]
+	if rest == "" {
+		return volume
+	}
+	return volume + path.Clean(rest)
 }

@@ -27,7 +27,7 @@ After `go install`, run `gh-auto-switch init`, edit the config, then run `gh-aut
 | the system `PATH` (the MSI installer, default `winget`) | `%ProgramFiles%\gh-auto-switch\shims` | system | required |
 | the user `PATH` only | `%LOCALAPPDATA%\gh-auto-switch\shims` | user | not needed |
 
-A system install affects every user of the machine, and `gh` fails for users who have no config. Open a new terminal afterwards. The shim is a copy of the binary, so run `install` again after updating. `--shell` is not supported. To uninstall, remove the shim directory and its `PATH` entry. Config file permissions are not checked on Windows.
+A system install affects every user of the machine, and `gh` fails for users who have no config. Open a new terminal afterwards. The shim is a copy of the binary, so run `install` again after updating. `--shell` is not supported. To uninstall, remove the shim directory and its `PATH` entry. If you move `gh` from a system install to a user install, remove the old system shim as an administrator first, or it keeps taking precedence. `init` restricts the new config file to you, `SYSTEM`, and Administrators, but existing config permissions are not checked on Windows.
 
 ## Config
 

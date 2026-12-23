@@ -273,8 +273,7 @@ func writeFileAtomic(path, content string, force bool) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	// (*os.File).Chmod is unsupported on Windows; os.Chmod works everywhere.
-	if err := os.Chmod(tmpPath, 0600); err != nil {
+	if err := restrictToOwner(tmpPath); err != nil {
 		_ = tmp.Close()
 		return apperr.Wrap(apperr.ConfigInvalid, "could not secure temporary config file", err)
 	}

@@ -53,9 +53,14 @@ func writeShimExe(source, shimPath string) error {
 	if err := os.WriteFile(marker, nil, 0644); err != nil {
 		return wrapShim(err)
 	}
-	// A running executable cannot be overwritten, but it can be renamed.
-	old := shimPath + ".old"
-	_ = os.Remove(old)
+	// A running executable cannot be overwritten, but it can be renamed. The
+	// name is unique because an earlier one may still be running. Remove the
+	// ones that have finished.
+	stale, _ := filepath.Glob(shimPath + ".*.old")
+	for _, f := range stale {
+		_ = os.Remove(f)
+	}
+	old := shimPath + "." + filepath.Base(tmp.Name()) + ".old"
 	moved := true
 	if err := renameFile(shimPath, old); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {

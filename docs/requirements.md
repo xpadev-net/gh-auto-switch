@@ -257,7 +257,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 1. shim は本ツールのバイナリを `gh.exe` としてコピーし、同じディレクトリの marker file で識別すること。
 2. 本物の `gh` がシステム `PATH` 上にある場合は `%ProgramFiles%\gh-auto-switch\shims` に置いてシステム `PATH` の先頭に追加し（管理者権限が必要）、それ以外は `%LOCALAPPDATA%\gh-auto-switch\shims` に置いてユーザー `PATH` の先頭に追加すること。
 3. `--shell` は指定できないこと。
-4. Windows では permission bit による設定ファイルの検査を行わないこと。
+4. Windows では permission bit による設定ファイルの検査を行わないこと。`init` が作成する設定ファイルは、7.10 の `0600` に代えて、現在のユーザー、SYSTEM、Administrators のみにアクセスを許可する ACL とすること。
 
 ### 7.11 出力要件
 

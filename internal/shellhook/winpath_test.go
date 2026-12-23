@@ -23,6 +23,15 @@ func TestContainsWinDirIgnoresCaseQuotesAndTrailingSlash(t *testing.T) {
 			t.Fatalf("%s not matched", variant)
 		}
 	}
+	if !containsWinDir(`C:\Tools\..\..\Program Files\GitHub CLI`, `C:\Program Files\GitHub CLI`) {
+		t.Fatal(".. removed the drive")
+	}
+	if !containsWinDir(`\\host\share\a\..\..\bin`, `\\host\share\bin`) {
+		t.Fatal(".. removed the UNC share")
+	}
+	if containsWinDir(`D:\Program Files\GitHub CLI`, `C:\Program Files\GitHub CLI`) {
+		t.Fatal("drives were not compared")
+	}
 	if containsWinDir(path, `C:\Program Files`) {
 		t.Fatal("parent directory matched")
 	}
