@@ -1,7 +1,11 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"os"
+	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -12,22 +16,34 @@ func writableByOthers(info os.FileInfo) bool {
 	return false
 }
 
-// restrictToOwner replaces the inherited ACL of a new config file with one that
-// grants access only to the current user, SYSTEM, and Administrators.
-func restrictToOwner(path string) error {
+// createPrivateTemp creates a temporary config file that only the current user,
+// SYSTEM, and Administrators can access. The ACL is given at creation: changing
+// it afterwards would not revoke a handle another user had already opened
+// through an inherited one.
+func createPrivateTemp(dir string) (*os.File, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.User.Sid.String() + ")(A;;FA;;;SY)(A;;FA;;;BA)")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	dacl, _, err := sd.DACL()
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, ".config.yml."+hex.EncodeToString(suffix[:]))
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		nil, nil, dacl, nil)
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	// No sharing, and CREATE_NEW fails if the name already exists.
+	h, err := windows.CreateFile(name, windows.GENERIC_WRITE, 0, sa, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), path), nil
 }

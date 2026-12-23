@@ -262,7 +262,7 @@ func Init(printOnly, force bool) (string, error) {
 
 func writeFileAtomic(path, content string, force bool) error {
 	parent := filepath.Dir(path)
-	tmp, err := os.CreateTemp(parent, ".config.yml.*")
+	tmp, err := createPrivateTemp(parent)
 	if err != nil {
 		return apperr.Wrap(apperr.ConfigInvalid, "could not create temporary config file", err)
 	}
@@ -273,10 +273,6 @@ func writeFileAtomic(path, content string, force bool) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := restrictToOwner(tmpPath); err != nil {
-		_ = tmp.Close()
-		return apperr.Wrap(apperr.ConfigInvalid, "could not secure temporary config file", err)
-	}
 	if _, err := tmp.WriteString(content); err != nil {
 		_ = tmp.Close()
 		return apperr.Wrap(apperr.ConfigInvalid, "could not write config file", err)
