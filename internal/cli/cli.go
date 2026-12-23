@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -242,18 +243,11 @@ func cmdExec(args []string, g globals, stdout, stderr io.Writer) (int, error) {
 		if !*allowUnmatched && !allowByConfig {
 			return 4, apperr.New(apperr.UnmatchedRule, "no matching rule")
 		}
-		l, err := lock.AcquireAuthStore(10 * time.Second)
-		if err != nil {
-			return 1, err
+		if modifiesAuthStore(cmdArgs) {
+			return runAuthCommand(cmdArgs, r.remote.Host, stdout, stderr)
 		}
-		defer l.Release()
-		return runChild(cmdArgs, r.remote.Host, stdout, stderr)
+		return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), r.remote.Host), stdout, stderr)
 	}
-	l, err := lock.AcquireAuthStore(10 * time.Second)
-	if err != nil {
-		return 1, err
-	}
-	defer l.Release()
 	return runChildWithAccount(cmdArgs, r.remote.Host, r.match.Rule.Account, stdout, stderr)
 }
 
@@ -268,26 +262,61 @@ func execDefaultAccount(cmdArgs []string, stdout, stderr io.Writer) (int, error)
 	if rule == nil {
 		return 1, apperr.New(apperr.NotGitRepository, "outside a git repository and no unconditional default: true rule configured")
 	}
+	return runChildWithAccount(cmdArgs, rule.Host, rule.Account, stdout, stderr)
+}
+
+// runChildWithAccount runs the command with the account's token in its
+// environment only, leaving the active account of the auth store untouched.
+func runChildWithAccount(cmdArgs []string, host, account string, stdout, stderr io.Writer) (int, error) {
+	if modifiesAuthStore(cmdArgs) {
+		return runAuthCommand(cmdArgs, host, stdout, stderr)
+	}
+	token, err := accountToken(host, account)
+	if err != nil {
+		return 3, err
+	}
+	return runChild(cmdArgs, procenv.WithToken(os.Environ(), host, token), stdout, stderr)
+}
+
+// accountToken holds the auth store lock only while reading, not while the
+// child runs.
+func accountToken(host, account string) (string, error) {
+	l, err := lock.AcquireAuthStore(10 * time.Second)
+	if err != nil {
+		return "", err
+	}
+	defer l.Release()
+	st, err := ghadapter.StatusFor(host)
+	if err != nil {
+		return "", err
+	}
+	if err := ghadapter.EnsureAccount(st, account); err != nil {
+		return "", err
+	}
+	return ghadapter.Token(host, account)
+}
+
+// modifiesAuthStore reports whether the command is a gh auth subcommand that
+// writes the auth store. gh refuses these while a token is in the environment.
+func modifiesAuthStore(cmdArgs []string) bool {
+	if len(cmdArgs) < 3 || filepath.Base(cmdArgs[0]) != "gh" || cmdArgs[1] != "auth" {
+		return false
+	}
+	switch cmdArgs[2] {
+	case "login", "logout", "refresh", "switch":
+		return true
+	}
+	return false
+}
+
+// runAuthCommand runs a store-writing gh command as typed, under the lock.
+func runAuthCommand(cmdArgs []string, host string, stdout, stderr io.Writer) (int, error) {
 	l, err := lock.AcquireAuthStore(10 * time.Second)
 	if err != nil {
 		return 1, err
 	}
 	defer l.Release()
-	return runChildWithAccount(cmdArgs, rule.Host, rule.Account, stdout, stderr)
-}
-
-func runChildWithAccount(cmdArgs []string, host, account string, stdout, stderr io.Writer) (int, error) {
-	if _, err := ensureSwitched(host, account); err != nil {
-		return 3, err
-	}
-	st, err := ghadapter.StatusFor(host)
-	if err != nil {
-		return 3, err
-	}
-	if st.Active != account {
-		return 3, apperr.New(apperr.HostUnauthenticated, "active account changed before exec")
-	}
-	return runChild(cmdArgs, host, stdout, stderr)
+	return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), host), stdout, stderr)
 }
 
 func cmdPrintEnv(args []string, g globals, stdout, stderr io.Writer) (int, error) {
@@ -495,9 +524,9 @@ func writeResult(stdout io.Writer, g globals, res output.Result) {
 	}
 }
 
-func runChild(args []string, host string, stdout, stderr io.Writer) (int, error) {
+func runChild(args, env []string, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Env = procenv.WithGHHost(os.Environ(), host)
+	cmd.Env = env
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

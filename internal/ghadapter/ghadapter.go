@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/xpadev-net/gh-auto-switch/internal/apperr"
@@ -13,6 +14,10 @@ import (
 )
 
 const commandTimeout = 15 * time.Second
+
+// gh may rotate the stored credential while printing a token, and killing it
+// midway can lose that credential, so this timeout is deliberately generous.
+const tokenTimeout = 2 * time.Minute
 
 type Account struct {
 	Login       string `json:"login"`
@@ -28,7 +33,7 @@ type Status struct {
 
 func CheckTokenEnv() error {
 	for _, name := range procenv.TokenEnvNames {
-		if _, ok := os.LookupEnv(name); ok {
+		if v, ok := os.LookupEnv(name); ok && !procenv.IsInjected(name, v, os.LookupEnv) {
 			return apperr.New(apperr.TokenEnvPresent, name+" is set")
 		}
 	}
@@ -108,4 +113,28 @@ func Switch(host, account string) error {
 		return apperr.New(apperr.GHSwitchFailed, "gh auth switch failed")
 	}
 	return nil
+}
+
+// Token returns the stored token of account without changing the active account.
+// The token must never be logged or included in an error.
+func Token(host, account string) (string, error) {
+	if _, err := exec.LookPath("gh"); err != nil {
+		return "", apperr.New(apperr.GHNotFound, "gh command not found")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), tokenTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", host, "--user", account)
+	cmd.Env = procenv.WithGHHost(os.Environ(), host)
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", apperr.New(apperr.AccountUnavailable, "gh auth token timed out")
+		}
+		return "", apperr.New(apperr.AccountUnavailable, "could not get token for requested account")
+	}
+	token := strings.TrimSpace(string(out))
+	if token == "" {
+		return "", apperr.New(apperr.AccountUnavailable, "gh auth token returned an empty token")
+	}
+	return token, nil
 }

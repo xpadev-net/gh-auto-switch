@@ -3,6 +3,7 @@ package ghadapter
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/xpadev-net/gh-auto-switch/internal/procenv"
@@ -13,6 +14,21 @@ func TestCheckTokenEnvDetectsEmptyPresence(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	if err := CheckTokenEnv(); err == nil {
 		t.Fatalf("CheckTokenEnv() succeeded")
+	}
+}
+
+func TestCheckTokenEnvAcceptsOnlyInjectedToken(t *testing.T) {
+	clearTokenEnv(t)
+	for _, e := range procenv.WithToken(nil, "github.com", "tok") {
+		k, v, _ := strings.Cut(e, "=")
+		t.Setenv(k, v)
+	}
+	if err := CheckTokenEnv(); err != nil {
+		t.Fatalf("CheckTokenEnv() rejected the injected token: %v", err)
+	}
+	t.Setenv("GH_TOKEN", "user-exported")
+	if err := CheckTokenEnv(); err == nil {
+		t.Fatalf("CheckTokenEnv() accepted a different token")
 	}
 }
 
