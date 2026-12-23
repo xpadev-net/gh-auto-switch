@@ -50,5 +50,6 @@ func normalizeWinDir(s string) string {
 	if rest == "" {
 		return volume
 	}
-	return volume + path.Clean(rest)
+	// Clean keeps the slash only for a root, with or without which it is the same directory.
+	return volume + strings.TrimSuffix(path.Clean(rest), "/")
 }

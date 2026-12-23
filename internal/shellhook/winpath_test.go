@@ -29,6 +29,9 @@ func TestContainsWinDirIgnoresCaseQuotesAndTrailingSlash(t *testing.T) {
 	if !containsWinDir(`\\host\share\a\..\..\bin`, `\\host\share\bin`) {
 		t.Fatal(".. removed the UNC share")
 	}
+	if !containsWinDir(`\\server\tools`, `\\server\tools\`) {
+		t.Fatal("UNC share root with a trailing separator not matched")
+	}
 	if containsWinDir(`D:\Program Files\GitHub CLI`, `C:\Program Files\GitHub CLI`) {
 		t.Fatal("drives were not compared")
 	}
