@@ -51,7 +51,7 @@ Set `default: true` on a rule to use it as the lowest-priority fallback for that
 
 Outside a Git repository, `switch` and the installed `gh` shim use only an unconditional rule marked `default: true` as the account fallback. A bare host-only rule is not used for this outside-repository fallback.
 
-Upgrade note: this is a breaking behavior change. If your config relied on a host-only rule (no `url_user` / `remote_url` / `owner`) as an outside-repository fallback, add `default: true` explicitly or outside-repository `switch` and `gh` calls through the shim will fail with `not_git_repository`.
+Upgrade note: this is a breaking behavior change. If your config relied on a host-only rule (no `url_user` / `remote_url` / `owner`) as an outside-repository fallback, add `default: true` explicitly or outside-repository `switch` and direct `gh-auto-switch exec -- gh ...` calls will fail with `not_git_repository`. Calls through the installed shim run the real `gh` untouched when no unconditional default rule exists.
 
 Config files must not be symlinks or group/world writable. Files created by `gh-auto-switch init` use `0600`; the default config directory uses `0700`.
 
@@ -71,7 +71,7 @@ gh-auto-switch install --shell fish --print
 
 `print-env` only prints `GH_HOST`; it does not switch accounts. `switch` changes `gh` state for the target host but cannot change the parent shell environment.
 
-`install` writes a `gh` shim to `~/.local/share/gh-auto-switch/shims` (under `XDG_DATA_HOME` if set) and puts that directory at the front of `PATH` for zsh (`.zshenv`, `.zprofile`, `.zshrc`, honoring `ZDOTDIR`), bash (`.bashrc` and the login file), and fish (`config.fish`). Because the shim is an executable on `PATH`, it also applies to scripts, non-interactive shells, and tools that run `gh` themselves, such as Claude Code. Use `--shell` to limit it to one shell, or `--print` to preview without writing files. Run `init` and edit the config first, then open a new shell and restart running apps.
+`install` writes a `gh` shim to `~/.local/share/gh-auto-switch/shims` (under `XDG_DATA_HOME` if set) and puts that directory at the front of `PATH` for zsh (`.zshenv`, `.zprofile`, `.zshrc`, honoring `ZDOTDIR`, plus `~/.zshenv` when `ZDOTDIR` points elsewhere), bash (`.bashrc` and the login file), and fish (`config.fish`). Because the shim is an executable on `PATH`, it also applies to scripts, non-interactive shells, and tools that run `gh` themselves, such as Claude Code. Use `--shell` to limit it to one shell, or `--print` to preview without writing files. Run `init` and edit the config first, then open a new shell and restart running apps.
 
 The shim affects every program that calls `gh` through `PATH`. It runs the real `gh` untouched when you have exported a token yourself, or when there is no repository remote and no unconditional `default: true` rule. In a repository that matches no rule it follows `on_unmatched`. A program that calls `gh` by absolute path, or whose `PATH` does not come from these files, bypasses the shim.
 

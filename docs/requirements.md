@@ -252,7 +252,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 
 1. `install` は `gh` という名前の shim を `${XDG_DATA_HOME:-~/.local/share}/gh-auto-switch/shims` に作成し、そのディレクトリを `PATH` の先頭に移す管理ブロックを shell 設定ファイルに書き込むこと。shim でない既存ファイルは上書きしないこと。
 2. 既定では zsh / bash / fish のすべてを対象とし、`--shell bash|zsh|fish` により 1 つに限定できること。
-3. 書き込み先は zsh が `.zshenv` / `.zprofile` / `.zshrc`（`ZDOTDIR` を尊重）、bash が `~/.bashrc` と login 用ファイル（`~/.bash_profile`、`~/.bash_login`、`~/.profile` の順で最初に存在するもの。なければ `~/.profile`）、fish が `~/.config/fish/config.fish` とすること。
+3. 書き込み先は zsh が `.zshenv` / `.zprofile` / `.zshrc`（`ZDOTDIR` を尊重し、home と異なる場合は `~/.zshenv` も）、bash が `~/.bashrc` と login 用ファイル（`~/.bash_profile`、`~/.bash_login`、`~/.profile` の順で最初に存在するもの。なければ `~/.profile`）、fish が `~/.config/fish/config.fish` とすること。
 4. shim は内部サブコマンド `gh-auto-switch shim -- ...` を実行し、7.7 に従って本物の `gh` を実行すること。ただしユーザーが token 環境変数を設定している場合、および remote がなく unconditional な `default: true` rule もない場合は、そのまま実行すること。rule 未一致の扱いは `on_unmatched` に従うこと。
 5. すべてのサブコマンドは、再帰を避けるため、shim を含むディレクトリを `PATH` から除いて `gh` を解決すること。
 6. 管理ブロックはファイル末尾に置き、再実行時は既存ブロック（以前の shell 関数 hook を含む）を置換して重複追加しないこと。

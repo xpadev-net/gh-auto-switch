@@ -761,6 +761,43 @@ func TestInstallKeepsUsingExistingBashProfile(t *testing.T) {
 	}
 }
 
+func TestInstallAlsoCoversHomeZshenvWithZDOTDIR(t *testing.T) {
+	home := setInstallHome(t)
+	zdot := filepath.Join(home, "zsh")
+	t.Setenv("ZDOTDIR", zdot)
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"install", "--shell", "zsh"}, &out, &errOut); code != 0 {
+		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
+	}
+	for _, path := range []string{filepath.Join(home, ".zshenv"), filepath.Join(zdot, ".zshenv"), filepath.Join(zdot, ".zshrc")} {
+		if !strings.Contains(readFile(t, path), "gh-auto-switch hook") {
+			t.Fatalf("%s not updated", path)
+		}
+	}
+}
+
+func TestInstallDoesNotWriteThroughPlantedTempSymlink(t *testing.T) {
+	home := setInstallHome(t)
+	shims := filepath.Join(home, ".local", "share", "gh-auto-switch", "shims")
+	if err := os.MkdirAll(shims, 0755); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(home, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(shims, "gh.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"install"}, &out, &errOut); code != 0 {
+		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
+	}
+	if got := readFile(t, victim); got != "keep" {
+		t.Fatalf("symlink target overwritten: %q", got)
+	}
+}
+
 func setInstallHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()

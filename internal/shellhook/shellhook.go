@@ -102,7 +102,13 @@ func configPaths(sh Shell, home string) []string {
 		if dir == "" {
 			dir = home
 		}
-		return []string{filepath.Join(dir, ".zshenv"), filepath.Join(dir, ".zprofile"), filepath.Join(dir, ".zshrc")}
+		paths := []string{filepath.Join(dir, ".zshenv"), filepath.Join(dir, ".zprofile"), filepath.Join(dir, ".zshrc")}
+		// A zsh started without ZDOTDIR reads only ~/.zshenv, even when that
+		// file is what sets ZDOTDIR.
+		if filepath.Clean(dir) != filepath.Clean(home) {
+			paths = append(paths, filepath.Join(home, ".zshenv"))
+		}
+		return paths
 	case Bash:
 		// Creating .bash_profile would hide an existing .profile, so use the
 		// login file bash already reads.
@@ -179,12 +185,23 @@ func writeShim(path, script string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return apperr.Wrap(apperr.InvalidArguments, "could not create shim directory", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(script), 0755); err != nil {
-		return apperr.Wrap(apperr.InvalidArguments, "could not write shim", err)
+	// A new file with a unique name cannot follow a planted symlink or collide
+	// with a concurrent install.
+	f, err := os.CreateTemp(filepath.Dir(path), ".gh-*.tmp")
+	if err != nil {
+		return apperr.Wrap(apperr.InvalidArguments, "could not create shim", err)
 	}
-	if err := os.Chmod(tmp, 0755); err != nil {
-		return apperr.Wrap(apperr.InvalidArguments, "could not make shim executable", err)
+	tmp := f.Name()
+	defer os.Remove(tmp) // no-op once renamed
+	_, err = f.WriteString(script)
+	if err == nil {
+		err = f.Chmod(0755)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return apperr.Wrap(apperr.InvalidArguments, "could not write shim", err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return apperr.Wrap(apperr.InvalidArguments, "could not write shim", err)
