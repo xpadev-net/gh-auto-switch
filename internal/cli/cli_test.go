@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/xpadev-net/gh-auto-switch/internal/lock"
+	"github.com/xpadev-net/gh-auto-switch/internal/shellhook"
 )
 
 func TestResolveJSONMasksTokenLikeURLUser(t *testing.T) {
@@ -709,103 +710,134 @@ func TestArgumentErrors(t *testing.T) {
 	}
 }
 
-func TestInstallPrintsShellSnippets(t *testing.T) {
-	tests := []struct {
-		name     string
-		shell    string
-		contains []string
-	}{
-		{
-			name:  "bash",
-			shell: "bash",
-			contains: []string{
-				"# >>> gh-auto-switch hook >>>",
-				"gh-auto-switch exec --allow-unmatched-if-noop -- gh \"$@\"",
-			},
-		},
-		{
-			name:  "zsh",
-			shell: "zsh",
-			contains: []string{
-				"# >>> gh-auto-switch hook >>>",
-				"gh-auto-switch exec --allow-unmatched-if-noop -- gh \"$@\"",
-			},
-		},
-		{
-			name:  "fish",
-			shell: "fish",
-			contains: []string{
-				"# >>> gh-auto-switch hook >>>",
-				"gh-auto-switch exec --allow-unmatched-if-noop -- gh $argv",
-			},
-		},
+func TestInstallWritesShimAndPathForAllShells(t *testing.T) {
+	home := setInstallHome(t)
+	old := "before\n\n# >>> gh-auto-switch hook >>>\ngh() { old; }\n# <<< gh-auto-switch hook <<<\nafter\n"
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(old), 0644); err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var out, errOut bytes.Buffer
-			code := Run([]string{"install", "--print", "--shell", tc.shell}, &out, &errOut)
-			if code != 0 {
-				t.Fatalf("Run() code=%d stderr=%s stdout=%s", code, errOut.String(), out.String())
-			}
-			for _, want := range tc.contains {
-				if !strings.Contains(out.String(), want) {
-					t.Fatalf("stdout missing %q:\n%s", want, out.String())
-				}
-			}
-		})
+	for range 2 {
+		var out, errOut bytes.Buffer
+		if code := Run([]string{"install"}, &out, &errOut); code != 0 {
+			t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
+		}
+	}
+	shimDir := filepath.Join(home, ".local", "share", "gh-auto-switch", "shims")
+	for _, name := range []string{".zshenv", ".zprofile", ".zshrc", ".bashrc", ".profile", ".config/fish/config.fish"} {
+		got := readFile(t, filepath.Join(home, name))
+		if strings.Count(got, "# >>> gh-auto-switch hook >>>") != 1 || !strings.Contains(got, shimDir) {
+			t.Fatalf("%s: unexpected content:\n%s", name, got)
+		}
+	}
+	zshrc := readFile(t, filepath.Join(home, ".zshrc"))
+	if strings.Contains(zshrc, "gh() {") || !strings.HasPrefix(zshrc, "before\nafter\n\n# >>>") {
+		t.Fatalf("old hook not replaced at the end:\n%s", zshrc)
+	}
+	info, err := os.Stat(filepath.Join(shimDir, "gh"))
+	if err != nil || info.Mode().Perm()&0100 == 0 {
+		t.Fatalf("shim not executable: %v %v", info, err)
+	}
+	if got := shellhook.RemoveShimsFromPath(shimDir + ":/usr/bin"); got != "/usr/bin" {
+		t.Fatalf("RemoveShimsFromPath() = %q", got)
 	}
 }
 
-func TestInstallWritesAndReplacesManagedBlock(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
-	rc := filepath.Join(tmp, ".zshrc")
-	if err := os.WriteFile(rc, []byte("before\n# >>> gh-auto-switch hook >>>\nold\n# <<< gh-auto-switch hook <<<\nafter\n"), 0644); err != nil {
+func TestInstallKeepsUsingExistingBashProfile(t *testing.T) {
+	home := setInstallHome(t)
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("x\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code := Run([]string{"install", "--shell", "zsh"}, &out, &errOut)
-	if code != 0 {
-		t.Fatalf("Run() code=%d stderr=%s stdout=%s", code, errOut.String(), out.String())
+	if code := Run([]string{"install", "--shell", "bash"}, &out, &errOut); code != 0 {
+		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
 	}
-	if out.String() != "installed: "+rc+"\n" {
-		t.Fatalf("stdout = %q", out.String())
+	if !strings.Contains(readFile(t, filepath.Join(home, ".bash_profile")), "gh-auto-switch hook") {
+		t.Fatal(".bash_profile not updated")
 	}
-	data, err := os.ReadFile(rc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(data)
-	if strings.Count(got, "# >>> gh-auto-switch hook >>>") != 1 {
-		t.Fatalf("managed block duplicated:\n%s", got)
-	}
-	if strings.Contains(got, "\nold\n") {
-		t.Fatalf("old managed block was not replaced:\n%s", got)
-	}
-	if !strings.Contains(got, "before\n") || !strings.Contains(got, "after\n") {
-		t.Fatalf("unmanaged content not preserved:\n%s", got)
+	for _, name := range []string{".profile", ".zshrc"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s should not exist: %v", name, err)
+		}
 	}
 }
 
-func TestInstallDetectsShellFromEnvAndCreatesFishConfig(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
-	t.Setenv("SHELL", "/opt/homebrew/bin/fish")
+func TestInstallAlsoCoversHomeZshenvWithZDOTDIR(t *testing.T) {
+	home := setInstallHome(t)
+	zdot := filepath.Join(home, "zsh")
+	t.Setenv("ZDOTDIR", zdot)
 	var out, errOut bytes.Buffer
-	code := Run([]string{"install"}, &out, &errOut)
-	if code != 0 {
-		t.Fatalf("Run() code=%d stderr=%s stdout=%s", code, errOut.String(), out.String())
+	if code := Run([]string{"install", "--shell", "zsh"}, &out, &errOut); code != 0 {
+		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
 	}
-	path := filepath.Join(tmp, ".config", "fish", "config.fish")
-	if out.String() != "installed: "+path+"\n" {
-		t.Fatalf("stdout = %q", out.String())
+	for _, path := range []string{filepath.Join(home, ".zshenv"), filepath.Join(zdot, ".zshenv"), filepath.Join(zdot, ".zshrc")} {
+		if !strings.Contains(readFile(t, path), "gh-auto-switch hook") {
+			t.Fatalf("%s not updated", path)
+		}
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+}
+
+func TestInstallDoesNotWriteThroughPlantedTempSymlink(t *testing.T) {
+	home := setInstallHome(t)
+	shims := filepath.Join(home, ".local", "share", "gh-auto-switch", "shims")
+	if err := os.MkdirAll(shims, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "gh-auto-switch exec --allow-unmatched-if-noop -- gh $argv") {
-		t.Fatalf("fish hook not written:\n%s", string(data))
+	victim := filepath.Join(home, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(shims, "gh.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"install"}, &out, &errOut); code != 0 {
+		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
+	}
+	if got := readFile(t, victim); got != "keep" {
+		t.Fatalf("symlink target overwritten: %q", got)
+	}
+}
+
+func setInstallHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	return home
+}
+
+func TestShimRunsRealGHUntouchedWhereExecWouldFail(t *testing.T) {
+	tmp := t.TempDir()
+	writeConfig(t, tmp, `
+version: 1
+rules:
+  - name: by-owner
+    host: github.com
+    owner: org
+    account: target
+`)
+	bin := filepath.Join(tmp, "bin")
+	shims := filepath.Join(tmp, "shims")
+	for _, d := range []string{bin, shims} {
+		if err := os.Mkdir(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeExe(t, filepath.Join(bin, "git"), "#!/bin/sh\nexit 1\n")
+	writeExe(t, filepath.Join(bin, "gh"), "#!/bin/sh\necho \"real $* token=$GH_TOKEN\"\n")
+	// A shim that would recurse if it were not removed from PATH.
+	writeExe(t, filepath.Join(shims, "gh"), "#!/bin/sh\n# gh-auto-switch shim\nexit 99\n")
+	for _, token := range []string{"", "user-token"} {
+		t.Setenv("PATH", shims+string(os.PathListSeparator)+bin+string(os.PathListSeparator)+"/usr/bin:/bin")
+		if token != "" {
+			t.Setenv("GH_TOKEN", token)
+		}
+		var out, errOut bytes.Buffer
+		code := Run([]string{"shim", "--", "api", "--json"}, &out, &errOut)
+		if code != 0 || out.String() != "real api --json token="+token+"\n" {
+			t.Fatalf("Run() code=%d stdout=%q stderr=%s", code, out.String(), errOut.String())
+		}
 	}
 }
 

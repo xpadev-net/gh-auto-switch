@@ -56,6 +56,10 @@ func run(args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) == 0 {
 		return 1, apperr.New(apperr.InvalidArguments, "subcommand is required")
 	}
+	// Every subcommand, and every child it starts, must reach the real gh.
+	if err := os.Setenv("PATH", shellhook.RemoveShimsFromPath(os.Getenv("PATH"))); err != nil {
+		return 1, apperr.Wrap(apperr.InternalError, "could not set PATH", err)
+	}
 	switch args[0] {
 	case "resolve":
 		return cmdResolve(args[1:], g, stdout, stderr)
@@ -63,6 +67,8 @@ func run(args []string, stdout, stderr io.Writer) (int, error) {
 		return cmdSwitch(args[1:], g, stdout, stderr)
 	case "exec":
 		return cmdExec(args[1:], g, stdout, stderr)
+	case "shim":
+		return cmdShim(args[1:], g, stdout, stderr)
 	case "print-env":
 		return cmdPrintEnv(args[1:], g, stdout, stderr)
 	case "check":
@@ -241,6 +247,46 @@ func cmdExec(args []string, g globals, stdout, stderr io.Writer) (int, error) {
 	if !r.match.Matched {
 		allowByConfig := *allowUnmatchedIfNoop && r.cfg.Defaults.OnUnmatched == "noop"
 		if !*allowUnmatched && !allowByConfig {
+			return 4, apperr.New(apperr.UnmatchedRule, "no matching rule")
+		}
+		if modifiesAuthStore(cmdArgs) {
+			return runAuthCommand(cmdArgs, r.remote.Host, stdout, stderr)
+		}
+		return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), r.remote.Host), stdout, stderr)
+	}
+	return runChildWithAccount(cmdArgs, r.remote.Host, r.match.Rule.Account, stdout, stderr)
+}
+
+// cmdShim is what the installed gh shim runs. Every program that calls gh goes
+// through it, so where there is no account to choose it runs gh untouched
+// instead of failing as exec does.
+func cmdShim(args []string, g globals, stdout, stderr io.Writer) (int, error) {
+	if len(args) == 0 || args[0] != "--" {
+		return 1, apperr.New(apperr.InvalidArguments, "shim requires -- before gh arguments")
+	}
+	cmdArgs := append([]string{"gh"}, args[1:]...)
+	// A token the user exported takes precedence, as it does in gh itself.
+	if ghadapter.CheckTokenEnv() != nil {
+		return runChild(cmdArgs, os.Environ(), stdout, stderr)
+	}
+	r, err := resolve("", g, stderr)
+	if err != nil {
+		switch apperr.From(err).Code {
+		case apperr.NotGitRepository, apperr.RemoteNotFound:
+		default:
+			return 1, err
+		}
+		cfg, _, err := config.Load()
+		if err != nil {
+			return 2, err
+		}
+		if rule := config.DefaultRule(cfg); rule != nil {
+			return runChildWithAccount(cmdArgs, rule.Host, rule.Account, stdout, stderr)
+		}
+		return runChild(cmdArgs, os.Environ(), stdout, stderr)
+	}
+	if !r.match.Matched {
+		if r.cfg.Defaults.OnUnmatched != "noop" {
 			return 4, apperr.New(apperr.UnmatchedRule, "no matching rule")
 		}
 		if modifiesAuthStore(cmdArgs) {
@@ -454,7 +500,7 @@ func cmdInstall(args []string, g globals, stdout, stderr io.Writer) (int, error)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 1, apperr.New(apperr.InvalidArguments, "invalid install arguments")
 	}
-	path, snippet, err := shellhook.Install(shellhook.Options{Shell: *shellName, PrintOnly: *printOnly})
+	paths, preview, err := shellhook.Install(shellhook.Options{Shell: *shellName, PrintOnly: *printOnly})
 	if err != nil {
 		return 1, err
 	}
@@ -463,15 +509,17 @@ func cmdInstall(args []string, g globals, stdout, stderr io.Writer) (int, error)
 			writeResult(stdout, g, output.Result{Matched: true, Action: "none"})
 			return 0, nil
 		}
-		fmt.Fprint(stdout, snippet)
+		fmt.Fprint(stdout, preview)
 		return 0, nil
 	}
-	res := output.Result{Matched: true, Action: "install_created"}
 	if g.json {
-		writeResult(stdout, g, res)
-	} else {
+		writeResult(stdout, g, output.Result{Matched: true, Action: "install_created"})
+		return 0, nil
+	}
+	for _, path := range paths {
 		fmt.Fprintf(stdout, "installed: %s\n", path)
 	}
+	fmt.Fprintln(stdout, "open a new shell (and restart apps such as Claude Code) to apply")
 	return 0, nil
 }
 
