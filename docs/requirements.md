@@ -81,7 +81,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 5. Git リポジトリ判定および remote URL 取得を必要とするサブコマンドは `resolve` / `switch` / `exec` / `print-env` とすること。ただし `switch` および `exec -- gh ...` は Git リポジトリ外でも unconditional な `default: true` rule を利用できること。
 6. `check` は設定ファイル全体と `gh` 認証状態を検査するサブコマンドであり、Git リポジトリ外でも実行できること。
 7. `init` は設定ファイル生成のみを行うサブコマンドであり、Git リポジトリ外でも実行できること。
-8. `install` は shell hook 設定のみを行うサブコマンドであり、Git リポジトリ外でも実行できること。
+8. `install` は shim と shell 設定のみを行うサブコマンドであり、Git リポジトリ外でも実行できること。
 9. `--remote <name>` は `resolve` / `switch` / `exec` / `print-env` に適用できること。`check` / `init` / `install` では指定不可とし、指定された場合は一般エラーとして扱うこと。
 
 ### 7.2 remote URL 解析
@@ -147,7 +147,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 6. 一致 rule がない場合の動作を `noop` または `error` で設定できること。
 7. `on_unmatched=noop` の場合、`resolve` / `switch` / `print-env` は正常終了し、account と rule を未解決として出力すること。
 8. `exec` は `on_unmatched` の値にかかわらず、rule 未一致の場合は既定で子プロセスを実行せず rule 未一致エラーとして扱うこと。
-9. `exec --allow-unmatched -- <cmd...>` が明示された場合のみ、rule 未一致でも認証確認および token 注入を行わず、`GH_HOST` を付与して指定コマンドを実行してよいこと。ただし shell hook 用の `--allow-unmatched-if-noop` が指定され、かつ `on_unmatched=noop` の場合も同様に実行してよいこと。
+9. `exec --allow-unmatched -- <cmd...>` が明示された場合のみ、rule 未一致でも認証確認および token 注入を行わず、`GH_HOST` を付与して指定コマンドを実行してよいこと。ただし `--allow-unmatched-if-noop` が指定され、かつ `on_unmatched=noop` の場合も同様に実行してよいこと。
 10. `owner` glob の照合対象は owner のみとし、host や repo は含めないこと。
 11. glob は Go の `path.Match` 相当の文法を採用し、`*`, `?`, `[]` をサポートすること。`**` は特別扱いしないこと。
 12. glob 照合は case-sensitive とすること。ただし host の一致のみ小文字正規化後に比較すること。
@@ -199,7 +199,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 | `print-env` | shell 連携用に `GH_HOST` 等の環境変数を出力する |
 | `check` | 設定ファイルと `gh` 認証状態の整合性を検査する |
 | `init` | 設定ファイルの雛形を生成する |
-| `install` | bash / zsh / fish に `gh` 自動切替 hook を設定する |
+| `install` | `gh` の shim を作成し、bash / zsh / fish の `PATH` に追加する |
 
 ### 7.7 `exec` の動作
 
@@ -208,7 +208,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 3. 子プロセスの標準入力、標準出力、標準エラーは原則として呼び出し元へ透過すること。
 4. 子プロセスが起動した場合、`ghautoswitch exec` の終了コードは子プロセスの終了コードに従うこと。
 5. 認証確認または token 取得でエラーになった場合、子プロセスは実行せず `ghautoswitch` 自身の終了コードを返すこと。
-6. rule 未一致の場合は、`--allow-unmatched` が指定されていない限り子プロセスを実行しないこと。ただし shell hook 用の `--allow-unmatched-if-noop` が指定され、かつ `on_unmatched=noop` の場合は子プロセスを実行してよいこと。
+6. rule 未一致の場合は、`--allow-unmatched` が指定されていない限り子プロセスを実行しないこと。ただし `--allow-unmatched-if-noop` が指定され、かつ `on_unmatched=noop` の場合は子プロセスを実行してよいこと。
 7. `gh auth login` / `logout` / `refresh` / `switch` は認証ストアを書き換えるため、token を注入せず、account の確認も行わずにそのまま実行すること。
 8. 子プロセス実行中は lock を保持しないこと。ただし 7 のコマンドは終了まで lock を保持すること。
 9. `exec --` 以降のコマンドが空の場合は一般エラーとして扱うこと。
@@ -250,13 +250,13 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 
 ### 7.10.1 `install` の動作
 
-1. `install` は bash / zsh / fish の shell 設定ファイルに `gh` 関数 hook を追加または更新できること。
-2. `--shell bash|zsh|fish` により対象 shell を明示できること。未指定の場合は `SHELL` 環境変数から判定すること。
-3. 既定の書き込み先は bash が `~/.bashrc`、zsh が `~/.zshrc`、fish が `~/.config/fish/config.fish` とすること。
-4. hook は `gh-auto-switch exec --allow-unmatched-if-noop -- gh ...` を実行し、元の `gh` コマンドを 7.7 に従って実行すること。
-5. `gh-auto-switch exec` の認証確認または token 取得が失敗した場合、元の `gh` コマンドは実行しないこと。
-6. hook は管理コメントブロックで囲み、再実行時は既存ブロックを置換して重複追加しないこと。
-7. `install --print` が指定された場合はファイルを書き込まず、hook を標準出力へ出力すること。
+1. `install` は `gh` という名前の shim を `${XDG_DATA_HOME:-~/.local/share}/gh-auto-switch/shims` に作成し、そのディレクトリを `PATH` の先頭に移す管理ブロックを shell 設定ファイルに書き込むこと。shim でない既存ファイルは上書きしないこと。
+2. 既定では zsh / bash / fish のすべてを対象とし、`--shell bash|zsh|fish` により 1 つに限定できること。
+3. 書き込み先は zsh が `.zshenv` / `.zprofile` / `.zshrc`（`ZDOTDIR` を尊重）、bash が `~/.bashrc` と login 用ファイル（`~/.bash_profile`、`~/.bash_login`、`~/.profile` の順で最初に存在するもの。なければ `~/.profile`）、fish が `~/.config/fish/config.fish` とすること。
+4. shim は内部サブコマンド `gh-auto-switch shim -- ...` を実行し、7.7 に従って本物の `gh` を実行すること。ただしユーザーが token 環境変数を設定している場合、および remote がなく unconditional な `default: true` rule もない場合は、そのまま実行すること。rule 未一致の扱いは `on_unmatched` に従うこと。
+5. すべてのサブコマンドは、再帰を避けるため、shim を含むディレクトリを `PATH` から除いて `gh` を解決すること。
+6. 管理ブロックはファイル末尾に置き、再実行時は既存ブロック（以前の shell 関数 hook を含む）を置換して重複追加しないこと。
+7. `install --print` が指定された場合はファイルを書き込まず、shim と管理ブロックを標準出力へ出力すること。
 
 ### 7.11 出力要件
 
