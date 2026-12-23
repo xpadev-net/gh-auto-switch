@@ -18,6 +18,11 @@ func TestContainsWinDirIgnoresCaseQuotesAndTrailingSlash(t *testing.T) {
 	if !containsWinDir(path, `c:\program files\github cli`) {
 		t.Fatal("machine install not detected")
 	}
+	for _, variant := range []string{`C:/Program Files/GitHub CLI`, `C:\Program Files\.\GitHub CLI`, `C:\Program Files\x\..\GitHub CLI`} {
+		if !containsWinDir(variant, `C:\Program Files\GitHub CLI`) {
+			t.Fatalf("%s not matched", variant)
+		}
+	}
 	if containsWinDir(path, `C:\Program Files`) {
 		t.Fatal("parent directory matched")
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -798,6 +799,11 @@ func TestInstallDoesNotWriteThroughPlantedTempSymlink(t *testing.T) {
 
 func setInstallHome(t *testing.T) string {
 	t.Helper()
+	// Isolating HOME does not isolate the Windows installer, which would write
+	// the real shim directory and the persistent PATH.
+	if runtime.GOOS == "windows" {
+		t.Skip("tests the Unix installer")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("ZDOTDIR", "")

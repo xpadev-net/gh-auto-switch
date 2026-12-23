@@ -2,8 +2,6 @@ package shellhook
 
 import (
 	"errors"
-	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,11 +14,6 @@ import (
 
 	"github.com/xpadev-net/gh-auto-switch/internal/apperr"
 )
-
-// The shim is a copy of this binary named gh.exe, so that programs which look
-// for an executable find it and no batch file has to re-quote arguments. The
-// marker file beside it tells the two apart.
-const shimMarkerFile = "gh-auto-switch.shim"
 
 type scope struct {
 	name    string
@@ -138,51 +131,6 @@ func broadcastEnvironmentChange() {
 	)
 	proc := windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
 	_, _, _ = proc.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(name)), smtoAbortIfHung, 5000, 0)
-}
-
-func writeShimExe(source, shimPath string) error {
-	dir := filepath.Dir(shimPath)
-	if _, err := os.Stat(shimPath); err == nil && !isShimDir(dir) {
-		return apperr.New(apperr.InvalidArguments, "refusing to replace a gh that is not a gh-auto-switch shim: "+shimPath)
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return wrapShim(err)
-	}
-	in, err := os.Open(source)
-	if err != nil {
-		return wrapShim(err)
-	}
-	defer in.Close()
-	tmp, err := os.CreateTemp(dir, ".gh-*.tmp")
-	if err != nil {
-		return wrapShim(err)
-	}
-	defer os.Remove(tmp.Name()) // no-op once renamed
-	_, err = io.Copy(tmp, in)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return wrapShim(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, shimMarkerFile), nil, 0644); err != nil {
-		return wrapShim(err)
-	}
-	// A running executable cannot be overwritten, but it can be renamed.
-	old := shimPath + ".old"
-	_ = os.Remove(old)
-	if err := os.Rename(shimPath, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return wrapShim(err)
-	}
-	if err := os.Rename(tmp.Name(), shimPath); err != nil {
-		return wrapShim(err)
-	}
-	_ = os.Remove(old)
-	return nil
-}
-
-func wrapShim(err error) error {
-	return apperr.Wrap(apperr.InvalidArguments, "could not write shim: "+err.Error(), err)
 }
 
 func isShimDir(dir string) bool {

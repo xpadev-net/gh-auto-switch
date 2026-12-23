@@ -1,6 +1,9 @@
 package shellhook
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // These helpers edit Windows PATH values. They carry no build tag so that they
 // are tested on every platform.
@@ -27,6 +30,9 @@ func containsWinDir(value, dir string) bool {
 }
 
 func sameWinDir(a, b string) bool {
-	norm := func(s string) string { return strings.TrimRight(strings.Trim(s, `"`), `\`) }
+	// filepath.Clean is not used so that this behaves the same on every platform.
+	norm := func(s string) string {
+		return path.Clean(strings.ReplaceAll(strings.Trim(s, `"`), `\`, "/"))
+	}
 	return strings.EqualFold(norm(a), norm(b))
 }
