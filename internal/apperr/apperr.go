@@ -16,7 +16,6 @@ const (
 	AccountUnavailable   Code = "account_unavailable"
 	GHNotFound           Code = "gh_not_found"
 	GHSwitchFailed       Code = "gh_switch_failed"
-	LockTimeout          Code = "lock_timeout"
 	ExecCommandEmpty     Code = "exec_command_empty"
 	ExecSpawnFailed      Code = "exec_spawn_failed"
 	InvalidArguments     Code = "invalid_arguments"

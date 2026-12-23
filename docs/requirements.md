@@ -31,7 +31,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 - ローカル Git リポジトリを対象とする CLI ツール
 - GitHub CLI (`gh`) がインストール済みである環境
 - GitHub.com および GitHub Enterprise Server
-- macOS / Linux を主対象とし、Windows は将来対応とする
+- macOS / Linux / Windows を対象とする
 
 ### 4.2 対象外
 
@@ -180,12 +180,7 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 3. 同一 account がすでに active の場合は何も変更せず成功終了すること。
 4. `gh` 呼び出し時は対象 host を `GH_HOST` 環境変数で明示し、かつ `gh auth switch --hostname <host> --user <account>` により host と account を明示すること。[cite:4]
 5. `ghautoswitch switch` は親 shell の環境変数を変更しないこと。shell へ `GH_HOST` を反映したい場合は `print-env` を使用すること。
-6. `switch` は OS user の実効 `GH_CONFIG_DIR` 認証ストア単位の排他 lock を取得してから認証確認、必要な切替、切替後確認を行うこと。`exec` は同じ lock を取得してから認証確認と token 取得を行うこと。
-7. 排他 lock の既定パスは `${XDG_RUNTIME_DIR}/ghautoswitch/<lock-key>.lock` とし、`XDG_RUNTIME_DIR` が未設定の場合は OS の一時ディレクトリ配下のユーザー専用ディレクトリを利用すること。
-8. lock 取得待ちの既定 timeout は 10 秒とし、timeout 時は一般エラーとして終了すること。
-9. `<lock-key>` は実効 `GH_CONFIG_DIR` の正規化パスから生成したファイル名安全な文字列を利用すること。`GH_CONFIG_DIR` が未設定の場合は `gh` の既定設定ディレクトリ相当のパスを利用すること。
-10. lock 親ディレクトリは permission `0700` とし、group writable / world writable、symlink、所有者が現在ユーザー以外の場合は一般エラーとして扱うこと。
-11. lock は OS の advisory file lock または同等の原子的な仕組みで実装し、プロセス異常終了時に stale lock file が残っても次回実行を恒久的に妨げないこと。
+6. 本ツール独自の排他 lock は持たないこと。`exec` は account 名を指定して token を取得し、token 更新の排他は `gh` に任せること。
 
 ### 7.6 実行モード
 
@@ -210,13 +205,12 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 5. 認証確認または token 取得でエラーになった場合、子プロセスは実行せず `ghautoswitch` 自身の終了コードを返すこと。
 6. rule 未一致の場合は、`--allow-unmatched` が指定されていない限り子プロセスを実行しないこと。ただし `--allow-unmatched-if-noop` が指定され、かつ `on_unmatched=noop` の場合は子プロセスを実行してよいこと。
 7. `gh auth login` / `logout` / `refresh` / `switch` は認証ストアを書き換えるため、token を注入せず、account の確認も行わずにそのまま実行すること。
-8. 子プロセス実行中は lock を保持しないこと。ただし 7 のコマンドは終了まで lock を保持すること。
-9. `exec --` 以降のコマンドが空の場合は一般エラーとして扱うこと。
-10. 子プロセスは shell を介さず、`cmd[0]` を実行ファイル、`cmd[1:]` を引数配列としてそのまま渡して起動すること。
-11. 子プロセスの起動自体に失敗した場合は一般エラーとして扱い、子プロセスの終了コードとは区別すること。
-12. `--json` 指定時でも、子プロセス起動後は `ghautoswitch` 独自の JSON を標準出力へ出力しないこと。前処理エラー時のみ 7.11 の JSON エラー形式で出力すること。
-13. `--allow-unmatched` 指定時、および `--allow-unmatched-if-noop` と `on_unmatched=noop` の組み合わせで rule 未一致を許可する場合は、認証確認および token 注入を行わず、`GH_HOST` は remote URL から解決した host を付与して子プロセスを実行すること。
-14. Git リポジトリ外で `exec -- gh ...` を実行した場合、`--allow-unmatched` の有無にかかわらず、設定ファイルで最初に定義された unconditional な `default: true` rule があれば、その rule の `host` と `account` の token を使って子プロセスを実行すること。該当 rule がない場合は `not_git_repository` として失敗すること。
+8. `exec --` 以降のコマンドが空の場合は一般エラーとして扱うこと。
+9. 子プロセスは shell を介さず、`cmd[0]` を実行ファイル、`cmd[1:]` を引数配列としてそのまま渡して起動すること。
+10. 子プロセスの起動自体に失敗した場合は一般エラーとして扱い、子プロセスの終了コードとは区別すること。
+11. `--json` 指定時でも、子プロセス起動後は `ghautoswitch` 独自の JSON を標準出力へ出力しないこと。前処理エラー時のみ 7.11 の JSON エラー形式で出力すること。
+12. `--allow-unmatched` 指定時、および `--allow-unmatched-if-noop` と `on_unmatched=noop` の組み合わせで rule 未一致を許可する場合は、認証確認および token 注入を行わず、`GH_HOST` は remote URL から解決した host を付与して子プロセスを実行すること。
+13. Git リポジトリ外で `exec -- gh ...` を実行した場合、`--allow-unmatched` の有無にかかわらず、設定ファイルで最初に定義された unconditional な `default: true` rule があれば、その rule の `host` と `account` の token を使って子プロセスを実行すること。該当 rule がない場合は `not_git_repository` として失敗すること。
 
 ### 7.8 `print-env` の動作
 
@@ -257,6 +251,13 @@ GitHub CLI は GitHub.com と GitHub Enterprise Server をまたいだ利用、�
 5. すべてのサブコマンドは、再帰を避けるため、shim を含むディレクトリを `PATH` から除いて `gh` を解決すること。
 6. 管理ブロックはファイル末尾に置き、再実行時は既存ブロック（以前の shell 関数 hook を含む）を置換して重複追加しないこと。
 7. `install --print` が指定された場合はファイルを書き込まず、shim と管理ブロックを標準出力へ出力すること。
+
+### 7.10.2 Windows の `install`
+
+1. shim は本ツールのバイナリを `gh.exe` としてコピーし、同じディレクトリの marker file で識別すること。
+2. 本物の `gh` がシステム `PATH` 上にある場合は `%ProgramFiles%\gh-auto-switch\shims` に置いてシステム `PATH` の先頭に追加し（管理者権限が必要）、それ以外は `%LOCALAPPDATA%\gh-auto-switch\shims` に置いてユーザー `PATH` の先頭に追加すること。
+3. `--shell` は指定できないこと。
+4. Windows では permission bit による設定ファイルの検査を行わないこと。
 
 ### 7.11 出力要件
 
@@ -344,7 +345,7 @@ rules:
 12. `rules[].account` は空文字、空白、制御文字を含んではならないこと。
 13. `rules[].url_user` は空文字、空白、制御文字を含んではならないこと。
 14. `rules[].remote_url` と `rules[].owner` は同一 rule 内で併用してよい。ただし指定された条件はすべて一致必須とし、優先順位は 7.3 の一致種別に従うこと。
-15. 設定ファイルまたは親ディレクトリが group writable / world writable の場合、既定では設定エラーとして扱うこと。
+15. 設定ファイルまたは親ディレクトリが group writable / world writable の場合、既定では設定エラーとして扱うこと。 (Windows を除く。7.10.2 参照)
 16. 設定ファイルが symlink の場合、初版では設定エラーとして扱うこと。
 17. `defaults.remote` は省略可能とし、省略時は `origin` とすること。指定する場合は空文字、空白、制御文字を含んではならないこと。
 18. `rules[].name` は空文字、空白、制御文字を含んではならないこと。
@@ -404,7 +405,6 @@ rules:
 | 対象 account が `gh` に存在しない | 終了コード 3 でエラー終了[cite:25] |
 | `gh auth switch` 失敗 | 終了コード 3 でエラー終了[cite:25] |
 | `gh` コマンドが見つからない | 終了コード 1 でエラー終了 |
-| 排他 lock の取得 timeout | 終了コード 1 でエラー終了 |
 | `exec --` 以降のコマンドが空 | 終了コード 1 でエラー終了 |
 | `exec` の子プロセス起動に失敗 | 終了コード 1 でエラー終了 |
 | サブコマンドに対応しないオプションが指定された | 終了コード 1 でエラー終了 |
@@ -423,7 +423,6 @@ rules:
 - `account_unavailable`
 - `gh_not_found`
 - `gh_switch_failed`
-- `lock_timeout`
 - `exec_command_empty`
 - `exec_spawn_failed`
 - `invalid_arguments`
@@ -444,7 +443,6 @@ rules:
 | `account_unavailable` | 3 |
 | `gh_not_found` | 1 |
 | `gh_switch_failed` | 3 |
-| `lock_timeout` | 1 |
 | `exec_command_empty` | 1 |
 | `exec_spawn_failed` | 1 |
 | `invalid_arguments` | 1 |
@@ -487,7 +485,7 @@ ghautoswitch check --json
 10. `on_unmatched=noop` の場合、`resolve` / `switch` / `print-env` は rule 未一致でも終了コード 0 で account / rule 未解決として扱われること。
 11. `exec` は rule 未一致時、`--allow-unmatched` がない限り子プロセスを実行せず終了コード 4 で失敗すること。ただし `--allow-unmatched-if-noop` と `on_unmatched=noop` の組み合わせ、および Git リポジトリ外の `exec -- gh ...` で unconditional な `default: true` rule を使う場合は子プロセスを実行できること。
 12. `exec` は shell を介さず子プロセスを実行し、子プロセスの終了コードを返すこと。
-13. `exec` は active account を変更せず、子プロセス実行中に lock を保持しないこと。
+13. `exec` は active account を変更しないこと。
 14. `remote_url` glob が 7.2.1 の正規化 remote URL に対して照合されること。
 15. `print-env` が `export GH_HOST='github.com'` 形式で shell-safe な出力を行うこと。
 16. `GH_TOKEN` 等の token 環境変数が存在する場合、`switch` / `exec` / `check` が終了コード 3 で失敗すること。
@@ -515,7 +513,7 @@ ghautoswitch check --json
 
 - 複数 remote を横断した自動選択
 - `include` を用いた設定分割
-- Windows ネイティブ対応強化
+- Windows の ACL による設定ファイル検査
 - シェルフック連携（`cd` 時の自動判定）
 - GitLab / Bitbucket など他ホストへの拡張
 

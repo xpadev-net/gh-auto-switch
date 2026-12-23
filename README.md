@@ -18,6 +18,17 @@ Build from a local checkout:
 go build ./cmd/gh-auto-switch
 ```
 
+### Windows
+
+After `go install`, run `gh-auto-switch init`, edit the config, then run `gh-auto-switch install`. `install` copies the binary as a `gh.exe` shim and puts its directory at the front of `PATH`. Because Windows searches the system `PATH` before the user `PATH`, the scope follows where `gh` is installed:
+
+| `gh` is on | Shim directory | `PATH` changed | Administrator |
+|---|---|---|---|
+| the system `PATH` (the MSI installer, default `winget`) | `%ProgramFiles%\gh-auto-switch\shims` | system | required |
+| the user `PATH` only | `%LOCALAPPDATA%\gh-auto-switch\shims` | user | not needed |
+
+A system install affects every user of the machine, and `gh` fails for users who have no config. Open a new terminal afterwards. The shim is a copy of the binary, so run `install` again after updating. `--shell` is not supported. To uninstall, remove the shim directory and its `PATH` entry. Config file permissions are not checked on Windows.
+
 ## Config
 
 The default config path is `~/.config/ghautoswitch/config.yml`. Set `GHAUTOSWITCH_CONFIG` to use another path.
@@ -53,7 +64,7 @@ Outside a Git repository, `switch` and the installed `gh` shim use only an uncon
 
 Upgrade note: this is a breaking behavior change. If your config relied on a host-only rule (no `url_user` / `remote_url` / `owner`) as an outside-repository fallback, add `default: true` explicitly or outside-repository `switch` and direct `gh-auto-switch exec -- gh ...` calls will fail with `not_git_repository`. Calls through the installed shim run the real `gh` untouched when no unconditional default rule exists.
 
-Config files must not be symlinks or group/world writable. Files created by `gh-auto-switch init` use `0600`; the default config directory uses `0700`.
+Config files must not be symlinks or, on macOS and Linux, group/world writable. Files created by `gh-auto-switch init` use `0600`; the default config directory uses `0700`.
 
 ## Commands
 
@@ -89,4 +100,4 @@ The token is visible to the child and everything it starts, including `gh` exten
 
 `gh auth login`, `logout`, `refresh`, and `switch` run through `exec` as typed, with no token and no account selection, because they write the authentication store.
 
-`gh` stores the active account in a user-level authentication store. `gh-auto-switch` holds a lock for the current OS user's effective `GH_CONFIG_DIR` store while it switches or reads a token, and while one of the `gh auth` commands above runs. It does not hold the lock while other commands run. Commands allowed through as unmatched use the active account and can be affected by a concurrent switch.
+`gh-auto-switch` takes no lock of its own. `exec` and the shim read the token by account name, so a concurrent `gh auth switch` does not change which account they use, and `gh` serializes its own token refreshes. Commands allowed through as unmatched use the active account and can be affected by a concurrent switch.

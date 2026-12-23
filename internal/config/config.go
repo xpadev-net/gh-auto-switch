@@ -193,7 +193,7 @@ func checkPath(path string, wantDir bool) error {
 	if !wantDir && !info.Mode().IsRegular() {
 		return apperr.New(apperr.ConfigInvalid, fmt.Sprintf("%s must be a regular file", path))
 	}
-	if info.Mode().Perm()&0022 != 0 {
+	if writableByOthers(info) {
 		return apperr.New(apperr.ConfigInvalid, fmt.Sprintf("%s must not be group/world writable", path))
 	}
 	if ownerInvalid(info) {
@@ -273,7 +273,8 @@ func writeFileAtomic(path, content string, force bool) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmp.Chmod(0600); err != nil {
+	// (*os.File).Chmod is unsupported on Windows; os.Chmod works everywhere.
+	if err := os.Chmod(tmpPath, 0600); err != nil {
 		_ = tmp.Close()
 		return apperr.Wrap(apperr.ConfigInvalid, "could not secure temporary config file", err)
 	}

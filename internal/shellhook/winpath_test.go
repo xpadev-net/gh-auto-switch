@@ -1,0 +1,24 @@
+package shellhook
+
+import "testing"
+
+func TestPrependWinPathMovesDirToFrontOnce(t *testing.T) {
+	got := prependWinPath(`%SystemRoot%\system32;C:\Shims\;C:\gh`, `c:\shims`)
+	want := `c:\shims;%SystemRoot%\system32;C:\gh`
+	if got != want {
+		t.Fatalf("prependWinPath() = %q, want %q", got, want)
+	}
+	if got := prependWinPath("", `C:\Shims`); got != `C:\Shims` {
+		t.Fatalf("empty PATH: %q", got)
+	}
+}
+
+func TestContainsWinDirIgnoresCaseQuotesAndTrailingSlash(t *testing.T) {
+	path := `C:\Windows;"C:\Program Files\GitHub CLI\"`
+	if !containsWinDir(path, `c:\program files\github cli`) {
+		t.Fatal("machine install not detected")
+	}
+	if containsWinDir(path, `C:\Program Files`) {
+		t.Fatal("parent directory matched")
+	}
+}

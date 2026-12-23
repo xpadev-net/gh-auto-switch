@@ -1,0 +1,32 @@
+package shellhook
+
+import "strings"
+
+// These helpers edit Windows PATH values. They carry no build tag so that they
+// are tested on every platform.
+
+// prependWinPath moves dir to the front of a ;-separated PATH value, leaving the
+// other entries, including unexpanded %VAR% ones, as they were.
+func prependWinPath(value, dir string) string {
+	out := []string{dir}
+	for _, e := range strings.Split(value, ";") {
+		if e != "" && !sameWinDir(e, dir) {
+			out = append(out, e)
+		}
+	}
+	return strings.Join(out, ";")
+}
+
+func containsWinDir(value, dir string) bool {
+	for _, e := range strings.Split(value, ";") {
+		if e != "" && sameWinDir(e, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameWinDir(a, b string) bool {
+	norm := func(s string) string { return strings.TrimRight(strings.Trim(s, `"`), `\`) }
+	return strings.EqualFold(norm(a), norm(b))
+}
