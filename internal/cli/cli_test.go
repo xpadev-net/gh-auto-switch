@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/xpadev-net/gh-auto-switch/internal/lock"
 )
 
 func TestResolveJSONMasksTokenLikeURLUser(t *testing.T) {
@@ -856,7 +859,7 @@ exit 1
 	}
 }
 
-func TestExecInjectsTokenWithoutSwitchingOrHoldingLock(t *testing.T) {
+func TestExecInjectsTokenWithoutSwitching(t *testing.T) {
 	logPath := setupExecRepo(t)
 	child := filepath.Join(filepath.Dir(logPath), "bin", "child")
 	writeExe(t, child, `#!/bin/sh
@@ -874,6 +877,47 @@ exit 0
 	}
 	if strings.Contains(out.String()+errOut.String(), "tok-target") {
 		t.Fatal("token leaked to output")
+	}
+}
+
+func TestExecReleasesAuthStoreLockWhileChildRuns(t *testing.T) {
+	dir := filepath.Dir(setupExecRepo(t))
+	started := filepath.Join(dir, "started")
+	release := filepath.Join(dir, "release")
+	// The child gives up after about 10s so that a failing test cannot hang.
+	writeExe(t, filepath.Join(dir, "bin", "child"), `#!/bin/sh
+touch "`+started+`"
+i=0
+while [ ! -e "`+release+`" ]; do
+  i=$((i+1))
+  [ "$i" -lt 200 ] || exit 44
+  sleep 0.05
+done
+`)
+	var out, errOut bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- Run([]string{"exec", "--", "child"}, &out, &errOut) }()
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		select {
+		case code := <-done:
+			t.Fatalf("exec ended before the child started: code=%d stderr=%s", code, errOut.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	l, lockErr := lock.AcquireAuthStore(time.Second)
+	l.Release()
+	if err := os.WriteFile(release, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	code := <-done
+	if lockErr != nil {
+		t.Fatalf("auth store lock was held while the child ran: %v", lockErr)
+	}
+	if code != 0 {
+		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
 	}
 }
 
