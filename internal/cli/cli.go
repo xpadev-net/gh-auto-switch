@@ -9,13 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/xpadev-net/gh-auto-switch/internal/apperr"
 	"github.com/xpadev-net/gh-auto-switch/internal/config"
 	"github.com/xpadev-net/gh-auto-switch/internal/ghadapter"
 	"github.com/xpadev-net/gh-auto-switch/internal/gitremote"
-	"github.com/xpadev-net/gh-auto-switch/internal/lock"
 	"github.com/xpadev-net/gh-auto-switch/internal/matcher"
 	"github.com/xpadev-net/gh-auto-switch/internal/output"
 	"github.com/xpadev-net/gh-auto-switch/internal/parser"
@@ -170,11 +168,6 @@ func cmdSwitch(args []string, g globals, stdout, stderr io.Writer) (int, error) 
 		}
 		return 4, apperr.New(apperr.UnmatchedRule, "no matching rule")
 	}
-	l, err := lock.AcquireAuthStore(10 * time.Second)
-	if err != nil {
-		return 1, err
-	}
-	defer l.Release()
 	action, err := ensureSwitched(r.remote.Host, r.match.Rule.Account)
 	if err != nil {
 		return 3, err
@@ -193,11 +186,6 @@ func switchDefaultAccount(g globals, stdout io.Writer) (int, error) {
 	if rule == nil {
 		return 1, apperr.New(apperr.NotGitRepository, "outside a git repository and no unconditional default: true rule configured")
 	}
-	l, err := lock.AcquireAuthStore(10 * time.Second)
-	if err != nil {
-		return 1, err
-	}
-	defer l.Release()
 	action, err := ensureSwitched(rule.Host, rule.Account)
 	if err != nil {
 		return 3, err
@@ -249,9 +237,6 @@ func cmdExec(args []string, g globals, stdout, stderr io.Writer) (int, error) {
 		if !*allowUnmatched && !allowByConfig {
 			return 4, apperr.New(apperr.UnmatchedRule, "no matching rule")
 		}
-		if modifiesAuthStore(cmdArgs) {
-			return runAuthCommand(cmdArgs, r.remote.Host, stdout, stderr)
-		}
 		return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), r.remote.Host), stdout, stderr)
 	}
 	return runChildWithAccount(cmdArgs, r.remote.Host, r.match.Rule.Account, stdout, stderr)
@@ -289,9 +274,6 @@ func cmdShim(args []string, g globals, stdout, stderr io.Writer) (int, error) {
 		if r.cfg.Defaults.OnUnmatched != "noop" {
 			return 4, apperr.New(apperr.UnmatchedRule, "no matching rule")
 		}
-		if modifiesAuthStore(cmdArgs) {
-			return runAuthCommand(cmdArgs, r.remote.Host, stdout, stderr)
-		}
 		return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), r.remote.Host), stdout, stderr)
 	}
 	return runChildWithAccount(cmdArgs, r.remote.Host, r.match.Rule.Account, stdout, stderr)
@@ -315,7 +297,7 @@ func execDefaultAccount(cmdArgs []string, stdout, stderr io.Writer) (int, error)
 // environment only, leaving the active account of the auth store untouched.
 func runChildWithAccount(cmdArgs []string, host, account string, stdout, stderr io.Writer) (int, error) {
 	if modifiesAuthStore(cmdArgs) {
-		return runAuthCommand(cmdArgs, host, stdout, stderr)
+		return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), host), stdout, stderr)
 	}
 	token, err := accountToken(host, account)
 	if err != nil {
@@ -324,14 +306,9 @@ func runChildWithAccount(cmdArgs []string, host, account string, stdout, stderr 
 	return runChild(cmdArgs, procenv.WithToken(os.Environ(), host, token), stdout, stderr)
 }
 
-// accountToken holds the auth store lock only while reading, not while the
-// child runs.
+// accountToken reads the token by account name, so a concurrent switch cannot
+// change which account it returns, and gh serializes its own token refreshes.
 func accountToken(host, account string) (string, error) {
-	l, err := lock.AcquireAuthStore(10 * time.Second)
-	if err != nil {
-		return "", err
-	}
-	defer l.Release()
 	st, err := ghadapter.StatusFor(host)
 	if err != nil {
 		return "", err
@@ -345,7 +322,7 @@ func accountToken(host, account string) (string, error) {
 // modifiesAuthStore reports whether the command is a gh auth subcommand that
 // writes the auth store. gh refuses these while a token is in the environment.
 func modifiesAuthStore(cmdArgs []string) bool {
-	if len(cmdArgs) == 0 || filepath.Base(cmdArgs[0]) != "gh" {
+	if len(cmdArgs) == 0 || strings.TrimSuffix(strings.ToLower(filepath.Base(cmdArgs[0])), ".exe") != "gh" {
 		return false
 	}
 	words := commandWords(cmdArgs[1:])
@@ -378,16 +355,6 @@ func commandWords(args []string) []string {
 		}
 	}
 	return words
-}
-
-// runAuthCommand runs a store-writing gh command as typed, under the lock.
-func runAuthCommand(cmdArgs []string, host string, stdout, stderr io.Writer) (int, error) {
-	l, err := lock.AcquireAuthStore(10 * time.Second)
-	if err != nil {
-		return 1, err
-	}
-	defer l.Release()
-	return runChild(cmdArgs, procenv.WithGHHost(os.Environ(), host), stdout, stderr)
 }
 
 func cmdPrintEnv(args []string, g globals, stdout, stderr io.Writer) (int, error) {

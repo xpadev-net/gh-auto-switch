@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/xpadev-net/gh-auto-switch/internal/lock"
 	"github.com/xpadev-net/gh-auto-switch/internal/shellhook"
 )
 
@@ -800,6 +799,11 @@ func TestInstallDoesNotWriteThroughPlantedTempSymlink(t *testing.T) {
 
 func setInstallHome(t *testing.T) string {
 	t.Helper()
+	// Isolating HOME does not isolate the Windows installer, which would write
+	// the real shim directory and the persistent PATH.
+	if runtime.GOOS == "windows" {
+		t.Skip("tests the Unix installer")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("ZDOTDIR", "")
@@ -912,47 +916,6 @@ exit 0
 	}
 }
 
-func TestExecReleasesAuthStoreLockWhileChildRuns(t *testing.T) {
-	dir := filepath.Dir(setupExecRepo(t))
-	started := filepath.Join(dir, "started")
-	release := filepath.Join(dir, "release")
-	// The child gives up after about 10s so that a failing test cannot hang.
-	writeExe(t, filepath.Join(dir, "bin", "child"), `#!/bin/sh
-touch "`+started+`"
-i=0
-while [ ! -e "`+release+`" ]; do
-  i=$((i+1))
-  [ "$i" -lt 200 ] || exit 44
-  sleep 0.05
-done
-`)
-	var out, errOut bytes.Buffer
-	done := make(chan int, 1)
-	go func() { done <- Run([]string{"exec", "--", "child"}, &out, &errOut) }()
-	for {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
-		select {
-		case code := <-done:
-			t.Fatalf("exec ended before the child started: code=%d stderr=%s", code, errOut.String())
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	l, lockErr := lock.AcquireAuthStore(time.Second)
-	l.Release()
-	if err := os.WriteFile(release, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	code := <-done
-	if lockErr != nil {
-		t.Fatalf("auth store lock was held while the child ran: %v", lockErr)
-	}
-	if code != 0 {
-		t.Fatalf("Run() code=%d stderr=%s", code, errOut.String())
-	}
-}
-
 func TestExecDoesNotInjectTokenForAuthStoreCommands(t *testing.T) {
 	for _, sub := range []string{"login", "logout", "refresh", "switch"} {
 		t.Run(sub, func(t *testing.T) {
@@ -1041,7 +1004,6 @@ if [ "$1 $2" = "auth token" ]; then echo tok-target; fi
 exit 0
 `)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("XDG_RUNTIME_DIR", tmp)
 	return logPath
 }
 
