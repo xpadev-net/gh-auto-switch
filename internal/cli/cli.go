@@ -299,14 +299,39 @@ func accountToken(host, account string) (string, error) {
 // modifiesAuthStore reports whether the command is a gh auth subcommand that
 // writes the auth store. gh refuses these while a token is in the environment.
 func modifiesAuthStore(cmdArgs []string) bool {
-	if len(cmdArgs) < 3 || filepath.Base(cmdArgs[0]) != "gh" || cmdArgs[1] != "auth" {
+	if len(cmdArgs) == 0 || filepath.Base(cmdArgs[0]) != "gh" {
 		return false
 	}
-	switch cmdArgs[2] {
+	words := commandWords(cmdArgs[1:])
+	if len(words) < 2 || words[0] != "auth" {
+		return false
+	}
+	switch words[1] {
 	case "login", "logout", "refresh", "switch":
 		return true
 	}
 	return false
+}
+
+// commandWords drops flags to find the subcommand names the way gh does: a flag
+// written without "=" takes the next argument as its value.
+func commandWords(args []string) []string {
+	var words []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		if !strings.HasPrefix(a, "-") {
+			words = append(words, a)
+			continue
+		}
+		long := strings.HasPrefix(a, "--")
+		if !strings.Contains(a, "=") && (long || len(a) == 2) {
+			i++
+		}
+	}
+	return words
 }
 
 // runAuthCommand runs a store-writing gh command as typed, under the lock.

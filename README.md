@@ -81,7 +81,7 @@ Outside a Git repository, the installed hook and direct `gh-auto-switch exec -- 
 
 `exec` reads the matched account's token with `gh auth token --user` and sets it only in the child process: `GH_TOKEN` for `github.com` and `*.ghe.com`, `GH_ENTERPRISE_TOKEN` for other hosts. The active account is not changed, so a plain `git push` afterwards still uses whatever account was already active. Run `gh-auto-switch switch` if you want to change it.
 
-The token is visible to the child and everything it starts, including `gh` extensions, aliases, editors, and shells, even if they move to another repository. Do not log the environment of such processes. A nested `gh-auto-switch` recognizes the injected token through `GH_AUTO_SWITCH_INJECTED` and resolves the account again. `GH_ENTERPRISE_TOKEN` is not tied to one server, so a child that talks to a second GitHub Enterprise Server would send it there.
+The token is visible to the child and everything it starts, including `gh` extensions, aliases, editors, and shells, even if they move to another repository. Do not log the environment of such processes. A nested `gh-auto-switch` recognizes the injected token through `GH_AUTO_SWITCH_INJECTED` and resolves the account again. The token is not tied to the host it came from. A child that targets another host (with `--hostname`, `-R`, or a full URL) sends it there: `GH_ENTERPRISE_TOKEN` goes to any host other than `github.com` and `*.ghe.com`, including one you never logged in to, and `GH_TOKEN` goes to any `*.ghe.com` host.
 
 `gh auth login`, `logout`, `refresh`, and `switch` run through `exec` as typed, with no token and no account selection, because they write the authentication store.
 

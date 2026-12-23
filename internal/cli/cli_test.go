@@ -960,6 +960,25 @@ exit 1
 
 // setupExecRepo fakes a repository matched to "target" while "current" is the
 // active account, and returns the path of the fake gh's call log.
+func TestModifiesAuthStoreSkipsFlagsBeforeSubcommand(t *testing.T) {
+	for args, want := range map[string]bool{
+		"gh auth switch": true,
+		"gh auth --hostname github.com switch --user target": true,
+		"gh --hostname github.com auth switch --user target": true,
+		"gh auth -h github.com login":                        true,
+		"gh auth --hostname=github.com logout":               true,
+		"/usr/bin/gh auth -hgithub.com refresh":              true,
+		"gh auth token":                                      false,
+		"gh auth --hostname switch status":                   false,
+		"gh pr list --search auth switch":                    false,
+		"git auth switch":                                    false,
+	} {
+		if got := modifiesAuthStore(strings.Fields(args)); got != want {
+			t.Errorf("modifiesAuthStore(%q) = %v, want %v", args, got, want)
+		}
+	}
+}
+
 func setupExecRepo(t *testing.T) string {
 	t.Helper()
 	tmp := t.TempDir()
